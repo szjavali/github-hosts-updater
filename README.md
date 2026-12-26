@@ -93,6 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-GitHubHostsTask.ps
 |---|---|
 | `domains` | 要维护的域名列表（`hosts` 不支持通配符，子域名必须逐个列出） |
 | `dohEndpoints` | DoH JSON 接口列表，按顺序尝试 |
+| `extraCandidateIps` | **种子 IP 池**：当某域名的常规候选（DoH/系统 DNS/上次记录/现有条目）全部失效时才启用。可写成数组（对所有域名生效）或按域名分组的对象（推荐） |
 | `metaApi.url` / `bootstrapIp` | GitHub 官方 IP 段接口及其引导 IP（避免依赖被污染的 DNS） |
 | `metaApi.cacheDays` | 官方 IP 段缓存有效期 |
 | `probe.connectTimeoutSeconds` / `maxTimeSeconds` / `rounds` | 探测的连接超时、总超时、探测轮次（取最快一轮） |

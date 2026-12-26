@@ -294,6 +294,25 @@ function Get-CandidateIps {
     return @($list | Select-Object -Unique)
 }
 
+# 种子 IP 池：仅当某个域名的常规候选全部失效时才使用
+# config.extraCandidateIps 支持两种写法：数组（对所有域名生效）或按域名分组的对象
+function Get-SeedIps {
+    param(
+        [string]$Domain,
+        $Config
+    )
+
+    if (-not ($Config.PSObject.Properties.Name -contains 'extraCandidateIps')) { return @() }
+
+    $node = $Config.extraCandidateIps
+    if ($null -eq $node) { return @() }
+    if ($node -is [string]) { return @($node) }
+    if ($node -is [System.Array]) { return @($node) }
+    if ($node.PSObject.Properties.Name -contains $Domain) { return @($node.$Domain) }
+
+    return @()
+}
+
 #endregion
 
 #region ---------- 探测（TLS 证书校验 + 计时） ----------
@@ -674,6 +693,33 @@ foreach ($domain in @($cfg.domains)) {
         }
         else {
             $detail.Add(('{0} {1}/{2}ms/{3}' -f $ip, $m.Reason, $m.TotalMs, $(if ($inMeta) { 'meta' } else { 'nonmeta' })))
+        }
+    }
+
+    # 主候选（DoH/系统DNS/last-good/现有条目）全灭时，回退到 config 里的“种子 IP 池”：
+    # 实测会出现 DoH 只返回 1~2 个 IP 且全部被墙的情况，而其他已知 GitHub 前端 IP 仍然可用。
+    if ($okList.Count -eq 0) {
+        $seeds = @()
+        foreach ($seed in @(Get-SeedIps -Domain $domain -Config $cfg)) {
+            if ($seed -and ($candidates -notcontains $seed)) { $seeds += $seed }
+        }
+        if ($seeds.Count -gt 0) {
+            Write-Log ($domain + ' 主候选全部不可用，改用种子 IP 池（共 ' + $seeds.Count + ' 个）') 'WARN'
+            foreach ($ip in $seeds) {
+                $m      = Measure-Endpoint -Domain $domain -Ip $ip -Probe $cfg.probe
+                $inMeta = Test-IPv4InRanges -Ip $ip -Ranges $ranges
+                if ($m.Ok) {
+                    $detail.Add(('{0} ok/{1}ms/seed' -f $ip, $m.TotalMs))
+                    $okList.Add([pscustomobject]@{
+                            Ip         = $ip
+                            TotalMs    = $m.TotalMs
+                            InMeta     = $inMeta
+                            IsExisting = ($ip -eq $existingIp)
+                        })
+                    break
+                }
+                $detail.Add(('{0} {1}/{2}ms/seed' -f $ip, $m.Reason, $m.TotalMs))
+            }
         }
     }
 
