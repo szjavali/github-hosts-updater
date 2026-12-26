@@ -138,6 +138,25 @@ api.github.com @ 20.205.243.168 exit=0   code=200 conn=0.115s tls=0.321s tot=0.4
 - 支持按域名分组（推荐），避免把 `github.com` 的 IP 拿去探测其它域名而白白浪费超时；
 - 种子同样要走 TLS 证书校验，伪造 IP 依然进不来。
 
+## 5.2 快速修复模式（`-Quick` / `Fix-GitHubNow.ps1`）
+
+完整 `-Apply` 要把 9 个域名、每个域名的多个候选都探一遍（默认 3 轮），实测 2.5~4 分钟。
+对“现在打不开，赶紧修”来说太慢。`-Quick` 做了四件事把时间压到秒级：
+
+1. **先验证现用 IP**：直接探测 hosts 托管块里现用的 IP，通了就跳过（不查 DoH、不探其它候选）；
+2. hosts 里本来没有条目的域名直接跳过（例如 `gist.github.com`，否则每次白等 3~6 秒）；
+3. 探测参数收紧：`rounds=1`、`connect-timeout=2s`、`max-time=4s`，自检只试 1 次，种子池最多试 8 个；
+4. 不联网抓 `api.github.com/meta`（它只用于标注/排序），直接读本地缓存。
+
+实测（同一台机器）：
+
+| 场景 | 结果 | 耗时 |
+|---|---|---|
+| 全部正常 | 9 个域名全部 `quick-ok` 跳过，`no change, hosts not rewritten` | **8 s** |
+| `github.com` 被改成失效 IP `198.51.44.8` | 识别失效 → 重选 `57.155.223.240`(515ms) → 写 hosts → flushdns → 自检通过 | **24 s**（含手动点 UAC） |
+
+`Fix-GitHubNow.ps1` 就是 `-Quick -Apply` 的一层封装：GitHub 打不开时运行它即可。
+
 ## 6. hosts 文件处理细节
 
 实测本机 `hosts`：1056 字节、**UTF-8 BOM（`EF BB BF`）**、27 行全部 CRLF。

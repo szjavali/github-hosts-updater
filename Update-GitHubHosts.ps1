@@ -24,6 +24,11 @@
 .PARAMETER Force
     选定 IP 与现有区块完全一致时也强制重写 hosts。
 
+.PARAMETER Quick
+    快速修复模式：先探测 hosts 里现用的 IP，仍可用就直接跳过（不查 DoH、不探其它候选），
+    已失效才重新寻找；探测超时缩短为 2s/4s、只探 1 轮、自检只试 1 次。
+    适合“现在打不开 GitHub 了，赶紧修一下”的场景（通常几秒到十几秒完成）。
+
 .PARAMETER Quiet
     只写日志，不在控制台刷屏。
 
@@ -41,6 +46,7 @@ param(
     [switch]$Apply,
     [switch]$Status,
     [switch]$Force,
+    [switch]$Quick,
     [switch]$Quiet,
     [string]$ConfigPath
 )
@@ -97,12 +103,18 @@ function Invoke-SelfElevate {
 #region ---------- GitHub 官方 IP 段（仅用于标注/排序，不硬性拦截） ----------
 
 function Get-GitHubCidrs {
-    param($Config)
+    param(
+        $Config,
+        [switch]$CacheOnly
+    )
 
     $cachePath = Join-Path $script:Root $Config.metaApi.cacheFile
     $tmpFile   = Join-Path $env:TEMP ('gh-hosts-meta-' + [guid]::NewGuid().ToString('N') + '.json')
 
     try {
+        # -Quick 模式不联网抓 meta（只用来标注/排序，不值得多花 5 秒）
+        if ($CacheOnly) { throw 'cache-only' }
+
         $curlArgs = @(
             '-s',
             '--connect-timeout', '5',
@@ -587,6 +599,13 @@ if (-not (Test-Path -LiteralPath $ConfigPath)) {
 }
 $cfg = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
+# -Quick（快速修复）：现用 IP 只要还活着就直接跳过；探测超时缩短、只探 1 轮
+if ($Quick) {
+    $cfg.probe.rounds                = 1
+    $cfg.probe.connectTimeoutSeconds = 2
+    $cfg.probe.maxTimeSeconds        = 4
+}
+
 $logDir = Join-Path $script:Root $cfg.log.dir
 if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
 $script:LogFile = Join-Path $logDir ('update-' + (Get-Date).ToString('yyyyMMdd') + '.log')
@@ -608,6 +627,7 @@ Write-Log ('mode=' + $mode + ' root=' + $script:Root + ' curl=' + $script:HasCur
 if ($mode -eq 'Apply' -and -not (Test-Admin)) {
     $fwd = @('-Apply')
     if ($Force) { $fwd += '-Force' }
+    if ($Quick) { $fwd += '-Quick' }
     if ($Quiet) { $fwd += '-Quiet' }
     if ($PSBoundParameters.ContainsKey('ConfigPath')) { $fwd += @('-ConfigPath', $ConfigPath) }
 
@@ -638,7 +658,7 @@ if (-not (Test-Path -LiteralPath $hostsPath)) {
 }
 
 # 1) 官方 IP 段（用于标注与排序）
-$cidrInfo = Get-GitHubCidrs -Config $cfg
+$cidrInfo = Get-GitHubCidrs -Config $cfg -CacheOnly:$Quick
 $ranges   = ConvertTo-IPv4Ranges -Cidrs $cidrInfo.Cidrs
 Write-Log ('meta cidr source=' + $cidrInfo.Source + ' cidrCount=' + @($cidrInfo.Cidrs).Count + ' rangeCount=' + @($ranges).Count)
 
@@ -664,6 +684,24 @@ $results = New-Object System.Collections.Generic.List[object]
 foreach ($domain in @($cfg.domains)) {
     $existingIp = $null
     if ($block.Entries.ContainsKey($domain)) { $existingIp = $block.Entries[$domain] }
+
+    # -Quick：hosts 里本来就没有条目的域名（例如始终解析不到的 gist.github.com）不折腾
+    if ($Quick -and -not $existingIp) {
+        Write-Log ($domain + ' hosts 中无条目，Quick 模式跳过') 'INFO'
+        $results.Add([pscustomobject]@{ Domain = $domain; Pick = $null; Reason = 'quick-no-entry' })
+        continue
+    }
+
+    # -Quick：先看现用 IP 是否还活着，活着就直接保留（不查 DoH、不探其他候选）
+    if ($Quick -and $existingIp) {
+        $quickProbe = Measure-Endpoint -Domain $domain -Ip $existingIp -Probe $cfg.probe
+        if ($quickProbe.Ok) {
+            Write-Log ($domain + ' 现用 ' + $existingIp + ' 仍可用 (' + $quickProbe.TotalMs + 'ms) -> 跳过') 'OK'
+            $results.Add([pscustomobject]@{ Domain = $domain; Pick = $existingIp; Reason = 'quick-ok' })
+            continue
+        }
+        Write-Log ($domain + ' 现用 ' + $existingIp + ' 已失效 (' + $quickProbe.Reason + ') -> 重新寻找') 'WARN'
+    }
 
     $candidates = @(Get-CandidateIps -Domain $domain -Config $cfg -ExistingIp $existingIp -LastGood $lastGood)
 
@@ -704,6 +742,7 @@ foreach ($domain in @($cfg.domains)) {
             if ($seed -and ($candidates -notcontains $seed)) { $seeds += $seed }
         }
         if ($seeds.Count -gt 0) {
+            if ($Quick) { $seeds = @($seeds | Select-Object -First 8) }
             Write-Log ($domain + ' 主候选全部不可用，改用种子 IP 池（共 ' + $seeds.Count + ' 个）') 'WARN'
             foreach ($ip in $seeds) {
                 $m      = Measure-Endpoint -Domain $domain -Ip $ip -Probe $cfg.probe
@@ -881,11 +920,13 @@ try {
         $siteOk = $true
         if ($script:HasCurl) {
             $siteOk = $false
-            # 网络抖动很常见（同一 IP 几秒内可通可不通），所以多试几次再下结论
-            for ($attempt = 1; $attempt -le 3; $attempt++) {
+            # 网络抖动很常见（同一 IP 几秒内可通可不通），所以多试几次再下结论；-Quick 时只试 1 次
+            $attempts = 3
+            if ($Quick) { $attempts = 1 }
+            for ($attempt = 1; $attempt -le $attempts; $attempt++) {
                 $site = Invoke-SiteProbe -Domain $o.Domain -Probe $cfg.probe
                 if ($site.Ok) { $siteOk = $true; break }
-                if ($attempt -lt 3) { Start-Sleep -Milliseconds 800 }
+                if ($attempt -lt $attempts) { Start-Sleep -Milliseconds 800 }
             }
         }
 
@@ -894,7 +935,7 @@ try {
         }
         elseif ($resolvedHit) {
             # hosts 写入是正确的，只是此刻 HTTPS 探测抖动 -> 记 WARN，不判失败
-            Write-Log ('自检 WARN ' + $o.Domain + ' -> ' + $o.Ip + ' 解析已生效，但 HTTPS 探测 3 次均未通过（网络波动，非 hosts 问题）') 'WARN'
+            Write-Log ('自检 WARN ' + $o.Domain + ' -> ' + $o.Ip + ' 解析已生效，但 HTTPS 探测 ' + $attempts + ' 次均未通过（网络波动，非 hosts 问题）') 'WARN'
         }
         else {
             $failed++

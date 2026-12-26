@@ -58,6 +58,22 @@ DryRun 输出示例：
 [DryRun] 以上内容尚未写入。执行 .\Update-GitHubHosts.ps1 -Apply 生效。
 ```
 
+## 突然打不开 GitHub？一键快速修复
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Fix-GitHubNow.ps1
+```
+
+它会走 `Update-GitHubHosts.ps1 -Quick -Apply` 的快速路径：
+
+- 先探测 hosts 里**现用**的 IP，仍可用就跳过（不查 DoH、不探其它候选）；
+- 已失效的域名才重新寻找：探测超时缩短为 2s/4s、只探 1 轮、种子池最多试 8 个；
+- 自检只试 1 次；需要管理员权限时会弹一次 UAC；
+- 写入前自动备份 hosts，可随时 `.\Reset-GitHubHosts.ps1` 回滚。
+
+实测对照（同一台机器）：完整模式 `-Apply` 约 2.5~4 分钟；Quick 模式在“全都正常”时 8 秒，
+在“`github.com` 已失效、需要重选 IP”时 24 秒（含手动点 UAC）。
+
 ## 命令参数
 
 `Update-GitHubHosts.ps1`
@@ -67,10 +83,12 @@ DryRun 输出示例：
 | `-DryRun` | 默认行为，只打印计划，不写任何系统文件 |
 | `-Apply` | 真正写 hosts：备份 → 写托管区块 → `ipconfig /flushdns` → 自检 |
 | `-Status` | 显示当前托管区块与实时探测结论 |
+| `-Quick` | 快速修复模式：现用 IP 可用即跳过、超时缩短为 2s/4s、只探 1 轮（配合 `-Apply` 用） |
 | `-Force` | 条目没有变化时也强制重写 hosts |
 | `-Quiet` | 只写日志，不刷屏（计划任务用） |
 | `-ConfigPath` | 指定配置文件，默认 `<脚本目录>\config.json` |
 
+`Fix-GitHubNow.ps1`：`= -Quick -Apply` 的一键封装（支持 `-DryRun` / `-Quiet`）。
 `Reset-GitHubHosts.ps1`：`-Uninstall` 同时删除计划任务。
 `Install-GitHubHostsTask.ps1`：默认 DryRun 打印任务定义；`-Apply` 注册；`-Uninstall` 删除；`-RepeatMinutes` 默认 30。
 
@@ -145,6 +163,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-GitHubHostsTask.ps
 ```
 github-hosts-updater/
 ├─ Update-GitHubHosts.ps1       主脚本：DryRun / Apply / Status
+├─ Fix-GitHubNow.ps1            一键快速修复（= -Quick -Apply）
 ├─ Reset-GitHubHosts.ps1        回滚
 ├─ Install-GitHubHostsTask.ps1  计划任务
 ├─ Test-DryRun.ps1              DryRun 冒烟测试
