@@ -1,6 +1,6 @@
 # 设计文档与实测数据
 
-本文记录 `github-hosts` 的关键设计决策，以及做出这些决策时测到的真实数据（2026-12 实测，Windows 10 + PowerShell 5.1）。
+本文记录 `github-hosts-updater` 的关键设计决策，以及做出这些决策时测到的真实数据（2026-12 实测，Windows 10 + PowerShell 5.1）。
 
 ## 1. 问题背景
 

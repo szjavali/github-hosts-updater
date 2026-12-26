@@ -1,7 +1,11 @@
-# github-hosts
+# github-hosts-updater
 
 > 自动获取 GitHub 域名的真实 IP、校验后写入 Windows `hosts` 的小工具。
 > 用于对抗 DNS 污染导致的“GitHub 时好时坏 / 打不开”。
+
+![PowerShell 5.1](https://img.shields.io/badge/PowerShell-5.1%2B-blue)
+![Platform Windows](https://img.shields.io/badge/platform-Windows-lightgrey)
+![License MIT](https://img.shields.io/badge/license-MIT-green)
 
 Windows PowerShell 5.1 可用，无任何第三方依赖（只用系统自带 `powershell.exe` 与 `curl.exe`）。
 
@@ -138,7 +142,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-GitHubHostsTask.ps
 ## 目录结构
 
 ```
-github-hosts/
+github-hosts-updater/
 ├─ Update-GitHubHosts.ps1       主脚本：DryRun / Apply / Status
 ├─ Reset-GitHubHosts.ps1        回滚
 ├─ Install-GitHubHostsTask.ps1  计划任务
