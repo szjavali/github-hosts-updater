@@ -1,0 +1,52 @@
+{
+  "domains": [
+    "github.com",
+    "api.github.com",
+    "codeload.github.com",
+    "raw.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "avatars.githubusercontent.com",
+    "github-cloud.githubusercontent.com",
+    "github.githubassets.com",
+    "github.io",
+    "gist.github.com"
+  ],
+  "dohEndpoints": [
+    "https://dns.alidns.com/resolve",
+    "https://doh.pub/dns-query"
+  ],
+  "metaApi": {
+    "url": "https://api.github.com/meta",
+    "bootstrapIp": "20.205.243.168",
+    "cacheFile": "meta-cache.json",
+    "cacheDays": 7,
+    "fallbackCidrs": [
+      "192.30.252.0/22",
+      "185.199.108.0/22",
+      "140.82.112.0/20",
+      "143.55.64.0/20"
+    ]
+  },
+  "probe": {
+    "connectTimeoutSeconds": 3,
+    "maxTimeSeconds": 6,
+    "rounds": 3
+  },
+  "selection": {
+    "switchThresholdPercent": 30,
+    "switchOnlyAboveMs": 800,
+    "preferMetaRange": true,
+    "preferMetaRangeMaxSlowdownFactor": 2.0
+  },
+  "hosts": {
+    "path": "%SystemRoot%\\System32\\drivers\\etc\\hosts",
+    "blockBegin": "# >>> github-hosts-managed BEGIN >>>",
+    "blockEnd": "# <<< github-hosts-managed END <<<",
+    "keepBackups": 5
+  },
+  "lastGoodFile": "last-good.json",
+  "log": {
+    "dir": "logs",
+    "keepDays": 14
+  }
+}

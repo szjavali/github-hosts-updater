@@ -1,0 +1,9 @@
+# runtime output
+logs/
+*.log
+
+# local machine state (never commit)
+backups/
+hosts.bak-*
+meta-cache.json
+last-good.json
